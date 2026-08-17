@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from 'react'
-import { AnimatePresence } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { usePerformance } from './hooks/usePerformance'
 import { UserProvider, useUser } from './context/UserContext'
 import { createCreativeBrief } from './lib/ai/orchestrator'
@@ -12,7 +12,6 @@ import Result from './components/Result'
 import ScrollSections from './components/ScrollSections'
 import Footer from './components/Footer'
 import PricingPage from './components/PricingPage'
-import { motion } from 'framer-motion'
 
 const Scene3D = lazy(() => import('./components/Scene3D'))
 
@@ -32,22 +31,7 @@ export interface ParsedBrief {
   usedAI: boolean
 }
 
-const IMAGE_URLS = {
-  coffee: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/9f0d9b34a_generated_image.png',
-  perfume: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/6b179867b_generated_image.png',
-  sneaker: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/e865306d4_generated_image.png',
-}
-
 const MARBLE_URL = 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/1e17548bb_generated_image.png'
-
-function getImageUrl(product: string): string {
-  const p = product.toLowerCase()
-  if (p.includes('coffee') || p.includes('latte') || p.includes('cafe')) return IMAGE_URLS.coffee
-  if (p.includes('sneaker') || p.includes('shoe') || p.includes('fashion')) return IMAGE_URLS.sneaker
-  if (p.includes('perfume') || p.includes('fragrance') || p.includes('scent')) return IMAGE_URLS.perfume
-  if (p.includes('skin') || p.includes('beauty')) return IMAGE_URLS.coffee
-  return IMAGE_URLS.coffee
-}
 
 const PARSING_MESSAGES = [
   'Understanding your request...',
@@ -66,7 +50,7 @@ function AppContent() {
   const perf = usePerformance()
   const { user, incrementUsage } = useUser()
 
-  // Parse prompt using AI orchestrator (Gemini when configured, fallback otherwise)
+  // Parse prompt using AI orchestrator (Groq for text, Pollinations for images)
   const handlePromptSubmit = useCallback(async (prompt: string) => {
     setAppState('parsing')
     setSceneIntensity(2)
@@ -82,7 +66,7 @@ function AppContent() {
       tone: result.brief.tone,
       hook: result.brief.hook,
       cta: result.brief.cta,
-      imageUrl: getImageUrl(result.brief.product),
+      imageUrl: result.imageUrl,
       prompt,
       usedAI: result.usedAI,
     }
@@ -95,12 +79,10 @@ function AppContent() {
   // Check entitlements before generating
   const handleGenerate = useCallback(() => {
     const entitlement = canGenerate(user)
-
     if (!entitlement.allowed) {
       setLimitMessage(entitlement.reason || 'You have reached your generation limit.')
       return
     }
-
     setAppState('generating')
     setSceneIntensity(4)
     incrementUsage()
@@ -123,7 +105,6 @@ function AppContent() {
     }
   }, [])
 
-  // Auto-advance parsing messages
   useEffect(() => {
     if (appState !== 'parsing') return
     const interval = setInterval(() => {
@@ -132,7 +113,6 @@ function AppContent() {
     return () => clearInterval(interval)
   }, [appState])
 
-  // Auto-complete generation
   useEffect(() => {
     if (appState === 'generating') {
       const timer = setTimeout(() => {
@@ -145,7 +125,6 @@ function AppContent() {
 
   return (
     <div className="relative min-h-screen bg-bg text-text overflow-hidden">
-      {/* 3D Scene */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         {perf === 'low' ? (
           <div className="absolute inset-0" style={{
@@ -158,7 +137,6 @@ function AppContent() {
         )}
       </div>
 
-      {/* Content */}
       <div className="relative z-10">
         <Nav onNavigate={handleNavigate} showUsage={page === 'home' && appState === 'hero'} onUpgrade={() => handleNavigate('pricing')} />
 
@@ -207,7 +185,6 @@ function AppContent() {
               )}
             </AnimatePresence>
 
-            {/* Limit reached message */}
             <AnimatePresence>
               {limitMessage && (
                 <motion.div
@@ -239,9 +216,7 @@ function AppContent() {
               )}
             </AnimatePresence>
 
-            {appState === 'hero' && (
-              <ScrollSections perf={perf} onNavigate={handleNavigate} />
-            )}
+            {appState === 'hero' && <ScrollSections perf={perf} onNavigate={handleNavigate} />}
           </main>
         )}
 

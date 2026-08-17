@@ -1,9 +1,10 @@
 import type { CreativeBrief } from './types'
-import { isConfigured as geminiConfigured, generateBrief as geminiGenerate } from './gemini'
+import { isConfigured as groqConfigured, generateBrief as groqGenerate } from './groq'
+import { generateAdImage } from './pollinations'
 
-export { geminiConfigured }
+export { groqConfigured }
 
-// Fallback keyword matching — used when Gemini is not configured
+// Fallback keyword matching — used when Groq is not configured
 const FALLBACK_BRIEFS: Record<string, CreativeBrief> = {
   coffee: {
     product: 'Coffee',
@@ -14,7 +15,7 @@ const FALLBACK_BRIEFS: Record<string, CreativeBrief> = {
     hook: 'What if your morning ritual could feel like this?',
     cta: 'Brew yours today',
     audience: 'Coffee lovers, 22-35',
-    visualDirection: 'Cozy kitchen, warm morning light',
+    visualDirection: 'Cozy kitchen, warm morning light, steam rising from latte cup',
     scriptOutline: ['Close-up of latte art', 'Steam rising in morning light', 'Person takes first sip, smiles'],
   },
   skincare: {
@@ -26,7 +27,7 @@ const FALLBACK_BRIEFS: Record<string, CreativeBrief> = {
     hook: 'Your skin is telling a story. Let\u2019s rewrite it.',
     cta: 'Start your ritual',
     audience: 'Skincare enthusiasts, 18-30',
-    visualDirection: 'Minimal bathroom, soft daylight',
+    visualDirection: 'Minimal bathroom, soft daylight, serum droplets on skin',
     scriptOutline: ['Apply serum droplets', 'Massage into skin', 'Glow reveal in natural light'],
   },
   sneaker: {
@@ -38,7 +39,7 @@ const FALLBACK_BRIEFS: Record<string, CreativeBrief> = {
     hook: 'Every step is a statement.',
     cta: 'Drop available now',
     audience: 'Streetwear fans, 16-28',
-    visualDirection: 'Urban environment, dynamic camera',
+    visualDirection: 'Urban environment, dynamic camera, sneaker on asphalt',
     scriptOutline: ['Sneaker reveal from shadow', 'Walking shot on asphalt', 'Jump cut to product on pedestal'],
   },
   perfume: {
@@ -50,7 +51,7 @@ const FALLBACK_BRIEFS: Record<string, CreativeBrief> = {
     hook: 'A scent that doesn\u2019t just linger. It haunts.',
     cta: 'Discover the essence',
     audience: 'Luxury fragrance buyers, 25-45',
-    visualDirection: 'Dark studio, dramatic side lighting',
+    visualDirection: 'Dark studio, dramatic side lighting, perfume bottle with mist',
     scriptOutline: ['Bottle emerges from shadow', 'Light catches glass facet', 'Mist of fragrance in backlight'],
   },
 }
@@ -61,33 +62,41 @@ function fallbackParse(prompt: string): CreativeBrief {
   if (lower.includes('skin') || lower.includes('beauty') || lower.includes('serum')) return FALLBACK_BRIEFS.skincare
   if (lower.includes('sneaker') || lower.includes('shoe') || lower.includes('fashion')) return FALLBACK_BRIEFS.sneaker
   if (lower.includes('perfume') || lower.includes('fragrance') || lower.includes('luxury')) return FALLBACK_BRIEFS.perfume
-  return FALLBACK_BRIEFS.coffee // default
+  return FALLBACK_BRIEFS.coffee
 }
 
 export interface OrchestratorResult {
   brief: CreativeBrief
+  imageUrl: string
   usedAI: boolean
   error?: string
 }
 
 /**
- * Creative Director — takes a user prompt and produces a creative brief.
- * Uses Gemini AI when configured, falls back to keyword matching otherwise.
+ * Creative Director — takes a user prompt and produces a creative brief + image.
+ * Uses Groq for text generation, Pollinations.ai for image generation.
+ * Falls back to keyword matching if Groq is unavailable.
  */
 export async function createCreativeBrief(prompt: string): Promise<OrchestratorResult> {
-  if (geminiConfigured) {
+  let brief: CreativeBrief
+  let usedAI = false
+  let error: string | undefined
+
+  if (groqConfigured) {
     try {
-      const brief = await geminiGenerate(prompt)
-      return { brief, usedAI: true }
+      brief = await groqGenerate(prompt)
+      usedAI = true
     } catch (err) {
-      console.warn('Gemini generation failed, using fallback:', err)
-      return {
-        brief: fallbackParse(prompt),
-        usedAI: false,
-        error: err instanceof Error ? err.message : 'AI generation failed',
-      }
+      console.warn('Groq generation failed, using fallback:', err)
+      brief = fallbackParse(prompt)
+      error = err instanceof Error ? err.message : 'AI generation failed'
     }
+  } else {
+    brief = fallbackParse(prompt)
   }
 
-  return { brief: fallbackParse(prompt), usedAI: false }
+  // Generate image URL from the brief using Pollinations.ai (always available)
+  const imageUrl = generateAdImage(brief)
+
+  return { brief, imageUrl, usedAI, error }
 }
