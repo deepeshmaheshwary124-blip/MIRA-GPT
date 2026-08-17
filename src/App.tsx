@@ -1,6 +1,9 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, lazy, Suspense } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import Scene3D from './components/Scene3D'
+import { usePerformance } from './hooks/usePerformance'
+import { UserProvider, useUser } from './context/UserContext'
+import { createCreativeBrief } from './lib/ai/orchestrator'
+import { canGenerate } from './lib/entitlements'
 import Nav from './components/Nav'
 import Hero from './components/Hero'
 import CreativeBrief from './components/CreativeBrief'
@@ -8,8 +11,13 @@ import Generation from './components/Generation'
 import Result from './components/Result'
 import ScrollSections from './components/ScrollSections'
 import Footer from './components/Footer'
+import PricingPage from './components/PricingPage'
+import { motion } from 'framer-motion'
 
-export type AppState = 'hero' | 'brief' | 'generating' | 'result'
+const Scene3D = lazy(() => import('./components/Scene3D'))
+
+export type AppState = 'hero' | 'parsing' | 'brief' | 'generating' | 'result'
+export type Page = 'home' | 'pricing'
 
 export interface ParsedBrief {
   product: string
@@ -19,208 +27,234 @@ export interface ParsedBrief {
   tone: string
   hook: string
   cta: string
-  imageKey: 'coffee' | 'perfume' | 'sneaker' | 'skincare'
   imageUrl: string
   prompt: string
+  usedAI: boolean
 }
 
-interface PromptConfig {
-  product: string
-  platform: string
-  format: string
-  duration: string
-  tone: string
-  hook: string
-  cta: string
-  imageKey: ParsedBrief['imageKey']
-  imageUrl: string
+const IMAGE_URLS = {
+  coffee: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/9f0d9b34a_generated_image.png',
+  perfume: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/6b179867b_generated_image.png',
+  sneaker: 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/e865306d4_generated_image.png',
 }
 
-const IMAGE_URLS: Record<ParsedBrief['imageKey'], string> = {
-  coffee:
-    'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/9f0d9b34a_generated_image.png',
-  perfume:
-    'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/6b179867b_generated_image.png',
-  sneaker:
-    'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/e865306d4_generated_image.png',
-  skincare: '',
+const MARBLE_URL = 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/1e17548bb_generated_image.png'
+
+function getImageUrl(product: string): string {
+  const p = product.toLowerCase()
+  if (p.includes('coffee') || p.includes('latte') || p.includes('cafe')) return IMAGE_URLS.coffee
+  if (p.includes('sneaker') || p.includes('shoe') || p.includes('fashion')) return IMAGE_URLS.sneaker
+  if (p.includes('perfume') || p.includes('fragrance') || p.includes('scent')) return IMAGE_URLS.perfume
+  if (p.includes('skin') || p.includes('beauty')) return IMAGE_URLS.coffee
+  return IMAGE_URLS.coffee
 }
 
-const MARBLE_URL =
-  'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/1e17548bb_generated_image.png'
+const PARSING_MESSAGES = [
+  'Understanding your request...',
+  'Analyzing the product...',
+  'Crafting the creative brief...',
+  'Finding the right hook...',
+]
 
-const PROMPT_KEYWORDS: Record<string, PromptConfig> = {
-  coffee: {
-    product: 'Coffee',
-    platform: 'Instagram',
-    format: 'Reel',
-    duration: '15s',
-    tone: 'Warm, inviting, artisanal',
-    hook: 'What if your morning ritual could feel like this?',
-    cta: 'Brew yours today',
-    imageKey: 'coffee',
-    imageUrl: IMAGE_URLS.coffee,
-  },
-  skincare: {
-    product: 'Skincare Serum',
-    platform: 'TikTok',
-    format: 'Video',
-    duration: '20s',
-    tone: 'Clean, clinical, aspirational',
-    hook: 'Your skin is telling a story. Let\u2019s rewrite it.',
-    cta: 'Start your ritual',
-    imageKey: 'skincare',
-    imageUrl: IMAGE_URLS.skincare,
-  },
-  sneaker: {
-    product: 'Sneakers',
-    platform: 'YouTube',
-    format: 'Pre-roll',
-    duration: '30s',
-    tone: 'Bold, energetic, streetwise',
-    hook: 'Every step is a statement.',
-    cta: 'Drop available now',
-    imageKey: 'sneaker',
-    imageUrl: IMAGE_URLS.sneaker,
-  },
-  perfume: {
-    product: 'Perfume',
-    platform: 'Instagram',
-    format: 'Story Ad',
-    duration: '15s',
-    tone: 'Sensual, mysterious, luxurious',
-    hook: 'A scent that doesn\u2019t just linger. It haunts.',
-    cta: 'Discover the essence',
-    imageKey: 'perfume',
-    imageUrl: IMAGE_URLS.perfume,
-  },
-}
-
-function parsePrompt(prompt: string): ParsedBrief {
-  const lower = prompt.toLowerCase()
-
-  let match: PromptConfig | null = null
-
-  if (lower.includes('coffee') || lower.includes('espresso') || lower.includes('latte') || lower.includes('cappuccino')) {
-    match = PROMPT_KEYWORDS.coffee
-  } else if (lower.includes('skin') || lower.includes('serum') || lower.includes('moistur') || lower.includes('beauty') || lower.includes('cream')) {
-    match = PROMPT_KEYWORDS.skincare
-  } else if (lower.includes('sneaker') || lower.includes('shoe') || lower.includes('trainer') || lower.includes('kick')) {
-    match = PROMPT_KEYWORDS.sneaker
-  } else if (lower.includes('perfume') || lower.includes('fragrance') || lower.includes('scent') || lower.includes('cologne') || lower.includes('parfum')) {
-    match = PROMPT_KEYWORDS.perfume
-  }
-
-  // Default to coffee if no keyword matches
-  if (!match) {
-    match = PROMPT_KEYWORDS.coffee
-  }
-
-  return {
-    product: match.product,
-    platform: match.platform,
-    format: match.format,
-    duration: match.duration,
-    tone: match.tone,
-    hook: match.hook,
-    cta: match.cta,
-    imageKey: match.imageKey,
-    imageUrl: match.imageUrl,
-    prompt,
-  }
-}
-
-export default function App() {
+function AppContent() {
+  const [page, setPage] = useState<Page>('home')
   const [appState, setAppState] = useState<AppState>('hero')
   const [brief, setBrief] = useState<ParsedBrief | null>(null)
   const [sceneIntensity, setSceneIntensity] = useState(0)
+  const [parsingMsg, setParsingMsg] = useState(0)
+  const [limitMessage, setLimitMessage] = useState<string | null>(null)
+  const perf = usePerformance()
+  const { user, incrementUsage } = useUser()
 
-  const handlePromptSubmit = useCallback((prompt: string) => {
-    const parsed = parsePrompt(prompt)
+  // Parse prompt using AI orchestrator (Gemini when configured, fallback otherwise)
+  const handlePromptSubmit = useCallback(async (prompt: string) => {
+    setAppState('parsing')
+    setSceneIntensity(2)
+    setParsingMsg(0)
+
+    const result = await createCreativeBrief(prompt)
+
+    const parsed: ParsedBrief = {
+      product: result.brief.product,
+      platform: result.brief.platform,
+      format: result.brief.format,
+      duration: result.brief.duration,
+      tone: result.brief.tone,
+      hook: result.brief.hook,
+      cta: result.brief.cta,
+      imageUrl: getImageUrl(result.brief.product),
+      prompt,
+      usedAI: result.usedAI,
+    }
+
     setBrief(parsed)
     setAppState('brief')
-    setSceneIntensity((prev) => Math.min(prev + 1, 5))
+    setSceneIntensity(1)
   }, [])
 
+  // Check entitlements before generating
   const handleGenerate = useCallback(() => {
-    setAppState('generating')
-    setSceneIntensity((prev) => Math.min(prev + 2, 5))
-  }, [])
+    const entitlement = canGenerate(user)
 
-  const handleGenerationComplete = useCallback(() => {
-    setAppState('result')
-  }, [])
+    if (!entitlement.allowed) {
+      setLimitMessage(entitlement.reason || 'You have reached your generation limit.')
+      return
+    }
+
+    setAppState('generating')
+    setSceneIntensity(4)
+    incrementUsage()
+  }, [user, incrementUsage])
 
   const handleNewAd = useCallback(() => {
     setAppState('hero')
     setBrief(null)
+    setLimitMessage(null)
+    setSceneIntensity(0)
   }, [])
 
+  const handleNavigate = useCallback((target: string) => {
+    if (target === 'pricing') {
+      setPage('pricing')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } else {
+      setPage('home')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }, [])
+
+  // Auto-advance parsing messages
+  useEffect(() => {
+    if (appState !== 'parsing') return
+    const interval = setInterval(() => {
+      setParsingMsg((prev) => Math.min(prev + 1, PARSING_MESSAGES.length - 1))
+    }, 700)
+    return () => clearInterval(interval)
+  }, [appState])
+
+  // Auto-complete generation
   useEffect(() => {
     if (appState === 'generating') {
       const timer = setTimeout(() => {
-        handleGenerationComplete()
+        setAppState('result')
+        setSceneIntensity(0.5)
       }, 5000)
       return () => clearTimeout(timer)
     }
-  }, [appState, handleGenerationComplete])
+  }, [appState])
 
   return (
     <div className="relative min-h-screen bg-bg text-text overflow-hidden">
-      {/* 3D Scene — fixed background */}
+      {/* 3D Scene */}
       <div className="fixed inset-0 z-0 pointer-events-none">
-        <Scene3D sceneIntensity={sceneIntensity} />
+        {perf === 'low' ? (
+          <div className="absolute inset-0" style={{
+            background: 'radial-gradient(ellipse at 70% 50%, rgba(194,107,78,0.08) 0%, transparent 50%), radial-gradient(ellipse at 30% 30%, rgba(91,122,158,0.05) 0%, transparent 50%), #08080A',
+          }} />
+        ) : (
+          <Suspense fallback={<div className="absolute inset-0" style={{ background: '#08080A' }} />}>
+            <Scene3D sceneIntensity={sceneIntensity} perf={perf} />
+          </Suspense>
+        )}
       </div>
 
-      {/* Content layer */}
+      {/* Content */}
       <div className="relative z-10">
-        <Nav />
+        <Nav onNavigate={handleNavigate} showUsage={page === 'home' && appState === 'hero'} onUpgrade={() => handleNavigate('pricing')} />
 
-        <main>
-          <AnimatePresence mode="wait">
+        {page === 'pricing' ? (
+          <PricingPage perf={perf} onNavigate={handleNavigate} />
+        ) : (
+          <main>
+            <AnimatePresence mode="wait">
+              {appState === 'hero' && (
+                <Hero key="hero" onPromptSubmit={handlePromptSubmit} marbleUrl={MARBLE_URL} perf={perf} />
+              )}
+              {appState === 'parsing' && (
+                <motion.div
+                  key="parsing"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="min-h-screen flex items-center justify-center pt-24"
+                >
+                  <div className="text-center">
+                    <div className="w-20 h-20 mx-auto mb-8 rounded-full bg-accent animate-orb" />
+                    <motion.p
+                      key={parsingMsg}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="text-text text-base"
+                    >
+                      {PARSING_MESSAGES[parsingMsg]}
+                    </motion.p>
+                    <p className="text-muted text-xs mt-2">AI Studio is thinking</p>
+                  </div>
+                </motion.div>
+              )}
+              {appState === 'brief' && brief && (
+                <CreativeBrief key="brief" brief={brief} onGenerate={handleGenerate} onBack={() => setAppState('hero')} perf={perf} />
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {appState === 'generating' && <Generation key="generation" perf={perf} />}
+            </AnimatePresence>
+
+            <AnimatePresence mode="wait">
+              {appState === 'result' && brief && (
+                <Result key="result" brief={brief} onNewAd={handleNewAd} perf={perf} />
+              )}
+            </AnimatePresence>
+
+            {/* Limit reached message */}
+            <AnimatePresence>
+              {limitMessage && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-[100] flex items-center justify-center glass-strong"
+                >
+                  <div className="text-center max-w-md mx-auto px-6">
+                    <div className="w-16 h-16 mx-auto mb-6 rounded-full bg-destructive/10 flex items-center justify-center">
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-destructive">
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="8" x2="12" y2="12" />
+                        <line x1="12" y1="16" x2="12.01" y2="16" />
+                      </svg>
+                    </div>
+                    <h3 className="text-xl font-light mb-2">Generation limit reached</h3>
+                    <p className="text-muted text-sm mb-6">{limitMessage}</p>
+                    <div className="flex gap-3 justify-center">
+                      <button onClick={() => handleNavigate('pricing')} className="bg-accent hover:bg-[#d4775a] text-white text-sm font-medium px-5 py-2.5 rounded-xl transition-all duration-300 active:scale-95">
+                        Upgrade
+                      </button>
+                      <button onClick={() => setLimitMessage(null)} className="glass text-text text-sm px-5 py-2.5 rounded-xl border border-border active:scale-95">
+                        Go back
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             {appState === 'hero' && (
-              <Hero
-                key="hero"
-                onPromptSubmit={handlePromptSubmit}
-                marbleUrl={MARBLE_URL}
-              />
+              <ScrollSections perf={perf} onNavigate={handleNavigate} />
             )}
-            {appState === 'brief' && brief && (
-              <CreativeBrief
-                key="brief"
-                brief={brief}
-                onGenerate={handleGenerate}
-                onBack={() => setAppState('hero')}
-              />
-            )}
-          </AnimatePresence>
-
-          {/* Generation overlay — covers everything */}
-          <AnimatePresence>
-            {appState === 'generating' && <Generation key="generation" />}
-          </AnimatePresence>
-
-          {/* Result */}
-          <AnimatePresence mode="wait">
-            {appState === 'result' && brief && (
-              <Result
-                key="result"
-                brief={brief}
-                onNewAd={handleNewAd}
-              />
-            )}
-          </AnimatePresence>
-        </main>
-
-        {/* Scroll sections only visible in hero state */}
-        {appState === 'hero' && (
-          <div id="scroll-sections">
-            <ScrollSections />
-          </div>
+          </main>
         )}
 
-        <Footer />
+        <Footer perf={perf} />
       </div>
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <UserProvider>
+      <AppContent />
+    </UserProvider>
   )
 }

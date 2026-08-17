@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
+import type { PerfLevel } from '../hooks/usePerformance'
 
 interface HeroProps {
   onPromptSubmit: (prompt: string) => void
   marbleUrl: string
+  perf?: PerfLevel
 }
 
 const PLACEHOLDERS = [
@@ -21,18 +23,16 @@ const SUGGESTIONS = [
   'Bold street sneakers',
 ]
 
-const fadeUp = {
-  initial: { opacity: 0, y: 30, filter: 'blur(10px)' },
-  animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
-  exit: { opacity: 0, y: -20, filter: 'blur(10px)' },
-  transition: { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const },
-}
-
-export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
+export default function Hero({ onPromptSubmit, marbleUrl, perf = 'high' }: HeroProps) {
   const [prompt, setPrompt] = useState('')
   const [placeholderIdx, setPlaceholderIdx] = useState(0)
   const [showPlaceholder, setShowPlaceholder] = useState(true)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const blur = perf === 'high' ? 10 : perf === 'medium' ? 4 : 0
+  const blurLarge = perf === 'high' ? 20 : perf === 'medium' ? 8 : 0
+  const dur = perf === 'low' ? 0.4 : 0.8
+  const ease = [0.16, 1, 0.3, 1] as const
 
   useEffect(() => {
     if (prompt) {
@@ -57,17 +57,19 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
 
   return (
     <motion.section
-      {...fadeUp}
-      className="relative min-h-screen flex items-center justify-center px-6 sm:px-8 pt-24 pb-16"
+      initial={{ opacity: 0, y: 30, filter: `blur(${blur}px)` }}
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      exit={{ opacity: 0, y: -20, filter: `blur(${blur}px)` }}
+      transition={{ duration: dur, ease }}
+      className="relative min-h-screen flex items-center justify-center px-5 sm:px-8 pt-24 pb-16"
     >
-      <div className="max-w-7xl w-full mx-auto grid lg:grid-cols-[1fr_0.9fr] gap-12 items-center">
-        {/* Left — content */}
+      <div className="max-w-7xl w-full mx-auto grid lg:grid-cols-[1fr_0.9fr] gap-8 lg:gap-12 items-center">
         <div className="relative z-10">
           <motion.div
-            initial={{ opacity: 0, y: 20, filter: 'blur(8px)' }}
+            initial={{ opacity: 0, y: 20, filter: `blur(${blur}px)` }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ delay: 0.2, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-            className="flex items-center gap-3 mb-8"
+            transition={{ delay: 0.2, duration: dur, ease }}
+            className="flex items-center gap-3 mb-6 sm:mb-8"
           >
             <div className="w-8 h-px bg-accent/60" />
             <span className="text-xs font-medium tracking-[0.25em] text-muted uppercase">
@@ -76,10 +78,10 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
           </motion.div>
 
           <motion.h1
-            initial={{ opacity: 0, y: 30, filter: 'blur(12px)' }}
+            initial={{ opacity: 0, y: 30, filter: `blur(${blurLarge}px)` }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ delay: 0.35, duration: 1, ease: [0.16, 1, 0.3, 1] }}
-            className="text-5xl sm:text-6xl lg:text-7xl font-light leading-[1.05] tracking-tight text-balance"
+            transition={{ delay: 0.35, duration: dur + 0.2, ease }}
+            className="text-4xl sm:text-6xl lg:text-7xl font-light leading-[1.05] tracking-tight text-balance"
           >
             One prompt.
             <br />
@@ -87,21 +89,20 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
           </motion.h1>
 
           <motion.p
-            initial={{ opacity: 0, y: 20, filter: 'blur(8px)' }}
+            initial={{ opacity: 0, y: 20, filter: `blur(${blur}px)` }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ delay: 0.5, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-6 text-lg text-muted leading-relaxed max-w-md"
+            transition={{ delay: 0.5, duration: dur, ease }}
+            className="mt-5 sm:mt-6 text-base sm:text-lg text-muted leading-relaxed max-w-md"
           >
             Describe your product in a sentence. Get a complete ad creative —
             concept, format, hook, and visual — in seconds.
           </motion.p>
 
-          {/* Prompt composer */}
           <motion.div
-            initial={{ opacity: 0, y: 24, filter: 'blur(10px)' }}
+            initial={{ opacity: 0, y: 24, filter: `blur(${blur}px)` }}
             animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ delay: 0.65, duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-10"
+            transition={{ delay: 0.65, duration: dur + 0.1, ease }}
+            className="mt-8 sm:mt-10"
           >
             <div className="glass rounded-2xl p-2 flex items-center gap-2">
               <div className="flex-1 relative">
@@ -129,13 +130,12 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
               </div>
               <button
                 onClick={handleSubmit}
-                className="bg-accent hover:bg-[#d4775a] text-bg font-medium text-sm px-6 py-3 rounded-xl transition-all duration-300 whitespace-nowrap"
+                className="bg-accent hover:bg-[#d4775a] text-bg font-medium text-sm px-5 sm:px-6 py-3 rounded-xl transition-all duration-300 whitespace-nowrap active:scale-95"
               >
                 Create Ad
               </button>
             </div>
 
-            {/* Suggestion chips */}
             <div className="mt-4 flex flex-wrap gap-2">
               {SUGGESTIONS.map((suggestion, i) => (
                 <motion.button
@@ -144,7 +144,7 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.8 + i * 0.08, duration: 0.5 }}
                   onClick={() => handleSuggestion(suggestion)}
-                  className="text-xs text-muted hover:text-text border border-border hover:border-[rgba(255,255,255,0.12)] rounded-full px-3.5 py-1.5 transition-all duration-300"
+                  className="text-xs text-muted hover:text-text border border-border hover:border-[rgba(255,255,255,0.12)] rounded-full px-3.5 py-1.5 transition-all duration-300 active:scale-95"
                 >
                   {suggestion}
                 </motion.button>
@@ -153,11 +153,10 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
           </motion.div>
         </div>
 
-        {/* Right — marble sculpture image */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.9, filter: 'blur(20px)' }}
+          initial={{ opacity: 0, scale: 0.9, filter: `blur(${blurLarge}px)` }}
           animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          transition={{ delay: 0.4, duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ delay: 0.4, duration: dur + 0.6, ease }}
           className="relative hidden lg:block"
         >
           <div className="relative aspect-[3/4] w-full">
@@ -165,6 +164,7 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
               <img
                 src={marbleUrl}
                 alt="Marble sculpture"
+                loading="eager"
                 className="w-full h-full object-cover rounded-2xl"
               />
             </div>
@@ -173,7 +173,6 @@ export default function Hero({ onPromptSubmit, marbleUrl }: HeroProps) {
         </motion.div>
       </div>
 
-      {/* Scroll hint */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
