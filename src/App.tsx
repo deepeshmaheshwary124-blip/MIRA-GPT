@@ -29,6 +29,9 @@ export interface ParsedBrief {
   imageUrl: string
   prompt: string
   usedAI: boolean
+  audience?: string
+  visualDirection?: string
+  scriptOutline?: string[]
 }
 
 const MARBLE_URL = 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/1e17548bb_generated_image.png'
@@ -44,6 +47,7 @@ function AppContent() {
   const [page, setPage] = useState<Page>('home')
   const [appState, setAppState] = useState<AppState>('hero')
   const [brief, setBrief] = useState<ParsedBrief | null>(null)
+  const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [sceneIntensity, setSceneIntensity] = useState(0)
   const [parsingMsg, setParsingMsg] = useState(0)
   const [limitMessage, setLimitMessage] = useState<string | null>(null)
@@ -69,6 +73,9 @@ function AppContent() {
       imageUrl: result.imageUrl,
       prompt,
       usedAI: result.usedAI,
+      audience: result.brief.audience,
+      visualDirection: result.brief.visualDirection,
+      scriptOutline: result.brief.scriptOutline,
     }
 
     setBrief(parsed)
@@ -88,9 +95,17 @@ function AppContent() {
     incrementUsage()
   }, [user, incrementUsage])
 
+  // Called when video composition is complete
+  const handleVideoComplete = useCallback((url: string) => {
+    setVideoUrl(url)
+    setAppState('result')
+    setSceneIntensity(0.5)
+  }, [])
+
   const handleNewAd = useCallback(() => {
     setAppState('hero')
     setBrief(null)
+    setVideoUrl(null)
     setLimitMessage(null)
     setSceneIntensity(0)
   }, [])
@@ -111,16 +126,6 @@ function AppContent() {
       setParsingMsg((prev) => Math.min(prev + 1, PARSING_MESSAGES.length - 1))
     }, 700)
     return () => clearInterval(interval)
-  }, [appState])
-
-  useEffect(() => {
-    if (appState === 'generating') {
-      const timer = setTimeout(() => {
-        setAppState('result')
-        setSceneIntensity(0.5)
-      }, 5000)
-      return () => clearTimeout(timer)
-    }
   }, [appState])
 
   return (
@@ -176,15 +181,23 @@ function AppContent() {
             </AnimatePresence>
 
             <AnimatePresence>
-              {appState === 'generating' && <Generation key="generation" perf={perf} />}
-            </AnimatePresence>
-
-            <AnimatePresence mode="wait">
-              {appState === 'result' && brief && (
-                <Result key="result" brief={brief} onNewAd={handleNewAd} perf={perf} />
+              {appState === 'generating' && brief && (
+                <Generation
+                  key="generation"
+                  brief={brief}
+                  onComplete={handleVideoComplete}
+                  perf={perf}
+                />
               )}
             </AnimatePresence>
 
+            <AnimatePresence mode="wait">
+              {appState === 'result' && brief && videoUrl && (
+                <Result key="result" brief={brief} videoUrl={videoUrl} onNewAd={handleNewAd} perf={perf} />
+              )}
+            </AnimatePresence>
+
+            {/* Limit reached message */}
             <AnimatePresence>
               {limitMessage && (
                 <motion.div
