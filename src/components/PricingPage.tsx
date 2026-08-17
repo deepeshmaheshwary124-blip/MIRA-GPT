@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { PLANS, getYearlySavingsPercent, PAYMENT_PROVIDER_CONFIGURED } from '../config/plans'
+import { PLANS, getYearlySavingsPercent, isPaymentProviderConfigured } from '../config/plans'
 import type { BillingInterval, PlanId } from '../config/plans'
 import { useUser } from '../context/UserContext'
 import type { PerfLevel } from '../hooks/usePerformance'
@@ -12,11 +12,16 @@ interface PricingPageProps {
 
 export default function PricingPage({ perf = 'high', onNavigate }: PricingPageProps) {
   const [interval, setInterval_] = useState<BillingInterval>('monthly')
-  const { user, isAuthenticated, signIn, upgrade } = useUser()
+  const [error, setError] = useState<string | null>(null)
+  const [loadingPlan, setLoadingPlan] = useState<string | null>(null)
+  const { user, isAuthenticated, signIn, upgrade, checkoutLoading } = useUser()
   const blur = perf === 'high' ? 8 : 0
   const ease = [0.16, 1, 0.3, 1] as const
+  const paymentConfigured = isPaymentProviderConfigured()
 
   const handleSelect = (planId: PlanId) => {
+    setError(null)
+
     if (!isAuthenticated) {
       signIn('guest@aistudio.app', 'Guest')
       return
@@ -24,11 +29,15 @@ export default function PricingPage({ perf = 'high', onNavigate }: PricingPagePr
 
     if (user?.planId === planId) return
 
+    if (planId === 'free') return
+
+    setLoadingPlan(planId)
     const result = upgrade(planId, interval)
     if (!result.success) {
-      // Show message — payment not configured
-      alert(result.message)
+      setError(result.message)
+      setLoadingPlan(null)
     }
+    // If success, the redirect happens automatically via UserContext
   }
 
   return (
@@ -89,12 +98,29 @@ export default function PricingPage({ perf = 'high', onNavigate }: PricingPagePr
           )}
         </motion.div>
 
+        {/* Error message */}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="max-w-md mx-auto mb-8 text-center"
+            >
+              <div className="glass rounded-xl p-4 border border-border">
+                <p className="text-sm text-muted">{error}</p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Plan cards */}
         <div className="grid md:grid-cols-3 gap-5 sm:gap-6 max-w-5xl mx-auto">
           {PLANS.map((plan, i) => {
             const price = interval === 'monthly' ? plan.price.monthly : plan.price.yearly
             const isCurrent = user?.planId === plan.id
             const savings = getYearlySavingsPercent(plan)
+            const isLoading = loadingPlan === plan.id && checkoutLoading
 
             return (
               <motion.div
@@ -155,19 +181,32 @@ export default function PricingPage({ perf = 'high', onNavigate }: PricingPagePr
 
                 <button
                   onClick={() => handleSelect(plan.id)}
-                  disabled={isCurrent}
-                  className={`w-full py-3 rounded-xl text-sm font-medium transition-all duration-300 active:scale-95 ${
+                  disabled={isCurrent || isLoading}
+                  className={`w-full py-3 rounded-xl text-sm font-medium transition-all duration-300 active:scale-95 flex items-center justify-center gap-2 ${
                     isCurrent
                       ? 'bg-surface text-muted border border-border cursor-default'
+                      : isLoading
+                      ? 'bg-accent/50 text-white cursor-wait'
                       : plan.recommended
                       ? 'bg-accent text-white hover:bg-[#d4775a]'
                       : 'glass text-text hover:bg-surface border border-border'
                   }`}
                 >
-                  {isCurrent ? 'Current Plan' : price === 0 ? 'Get Started' : 'Upgrade'}
+                  {isLoading ? (
+                    <>
+                      <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      Redirecting...
+                    </>
+                  ) : isCurrent ? (
+                    'Current Plan'
+                  ) : price === 0 ? (
+                    'Get Started'
+                  ) : (
+                    'Upgrade'
+                  )}
                 </button>
 
-                {!PAYMENT_PROVIDER_CONFIGURED && price > 0 && !isCurrent && (
+                {!paymentConfigured && price > 0 && !isCurrent && (
                   <p className="text-xs text-dim text-center mt-3">
                     Checkout available soon
                   </p>

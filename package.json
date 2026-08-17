@@ -5,7 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "cd server && npx tsx watch index.ts",
+    "dev:all": "concurrently \"npm run dev\" \"npm run server\"",
     "build": "tsc && vite build",
+    "build:server": "cd server && npx tsc",
+    "build:all": "npm run build && npm run build:server",
+    "start": "NODE_ENV=production node server/dist/index.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,7 +20,11 @@
     "@react-three/fiber": "^8.16.8",
     "@react-three/drei": "^9.108.4",
     "framer-motion": "^11.3.8",
-    "gsap": "^3.12.5"
+    "gsap": "^3.12.5",
+    "express": "^4.19.2",
+    "better-sqlite3": "^11.3.0",
+    "zod": "^3.23.8",
+    "cors": "^2.8.5"
   },
   "devDependencies": {
     "@types/react": "^18.3.3",
@@ -26,6 +35,11 @@
     "vite": "^5.3.4",
     "tailwindcss": "^3.4.7",
     "postcss": "^8.4.40",
-    "autoprefixer": "^10.4.19"
+    "autoprefixer": "^10.4.19",
+    "@types/express": "^4.17.21",
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/cors": "^2.8.17",
+    "tsx": "^4.19.0",
+    "concurrently": "^9.0.1"
   }
 }

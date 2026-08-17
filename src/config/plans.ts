@@ -13,6 +13,7 @@ export interface PlanConfig {
   watermark: boolean
   priority: boolean
   recommended?: boolean
+  safepayProductId?: string
 }
 
 export const PLANS: PlanConfig[] = [
@@ -90,5 +91,10 @@ export function getYearlySavingsPercent(plan: PlanConfig): number {
   return Math.round((1 - plan.price.yearly / (plan.price.monthly * 12)) * 100)
 }
 
-// Payment provider status — check at runtime
-export const PAYMENT_PROVIDER_CONFIGURED = false // Set to true when a provider is set up
+// Payment provider status — checks if Safepay environment is configured
+export function isPaymentProviderConfigured(): boolean {
+  return Boolean(import.meta.env.VITE_SAFEPAY_ENVIRONMENT)
+}
+
+// Backward-compatible export (computed once at module load)
+export const PAYMENT_PROVIDER_CONFIGURED = isPaymentProviderConfigured()

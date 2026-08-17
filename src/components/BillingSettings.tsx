@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
+import { useEffect } from 'react'
 import { useUser } from '../context/UserContext'
-import { getPlan, PAYMENT_PROVIDER_CONFIGURED } from '../config/plans'
+import { getPlan, isPaymentProviderConfigured } from '../config/plans'
 import { getUsagePercent } from '../lib/entitlements'
 import type { PerfLevel } from '../hooks/usePerformance'
 
@@ -10,8 +11,15 @@ interface BillingSettingsProps {
 }
 
 export default function BillingSettings({ perf = 'high', onUpgrade }: BillingSettingsProps) {
-  const { user, cancelSubscription } = useUser()
+  const { user, cancelSubscription, paymentHistory, fetchPaymentHistory } = useUser()
   const blur = perf === 'high' ? 6 : 0
+  const paymentConfigured = isPaymentProviderConfigured()
+
+  useEffect(() => {
+    if (user) {
+      fetchPaymentHistory()
+    }
+  }, [user, fetchPaymentHistory])
 
   if (!user) {
     return (
@@ -86,8 +94,36 @@ export default function BillingSettings({ perf = 'high', onUpgrade }: BillingSet
         </div>
       )}
 
+      {/* Payment history */}
+      {paymentHistory.length > 0 && (
+        <div className="py-4 border-t border-border">
+          <span className="text-xs text-muted tracking-wider uppercase">Payment History</span>
+          <div className="mt-3 space-y-2">
+            {paymentHistory.map((payment) => (
+              <div key={payment.id} className="flex items-center justify-between text-sm">
+                <div className="flex items-center gap-3">
+                  <span className={`w-2 h-2 rounded-full ${
+                    payment.status === 'succeeded' ? 'bg-accent' : 'bg-muted'
+                  }`} />
+                  <span className="text-text">
+                    ${(payment.amount / 100).toFixed(2)} {payment.currency}
+                  </span>
+                </div>
+                <span className="text-muted text-xs">
+                  {new Date(payment.date).toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Payment status */}
-      {!PAYMENT_PROVIDER_CONFIGURED && (
+      {!paymentConfigured && (
         <div className="py-4 border-t border-border">
           <div className="flex items-center gap-2 text-sm text-muted">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-dim">

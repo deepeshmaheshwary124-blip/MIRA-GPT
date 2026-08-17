@@ -12,11 +12,12 @@ import Result from './components/Result'
 import ScrollSections from './components/ScrollSections'
 import Footer from './components/Footer'
 import PricingPage from './components/PricingPage'
+import PaymentStatus from './components/PaymentStatus'
 
 const Scene3D = lazy(() => import('./components/Scene3D'))
 
 export type AppState = 'hero' | 'parsing' | 'brief' | 'generating' | 'result'
-export type Page = 'home' | 'pricing'
+export type Page = 'home' | 'pricing' | 'payment-status'
 
 export interface ParsedBrief {
   product: string
@@ -33,6 +34,8 @@ export interface ParsedBrief {
   visualDirection?: string
   scriptOutline?: string[]
 }
+
+type PaymentState = 'processing' | 'success' | 'cancelled' | 'failed'
 
 const MARBLE_URL = 'https://media.base44.com/images/public/6a82dc427169726a6c37f7ba/1e17548bb_generated_image.png'
 
@@ -51,8 +54,30 @@ function AppContent() {
   const [sceneIntensity, setSceneIntensity] = useState(0)
   const [parsingMsg, setParsingMsg] = useState(0)
   const [limitMessage, setLimitMessage] = useState<string | null>(null)
+  const [paymentState, setPaymentState] = useState<PaymentState>('processing')
+  const [paymentTracker, setPaymentTracker] = useState<string | undefined>(undefined)
   const perf = usePerformance()
-  const { user, incrementUsage } = useUser()
+  const { user, incrementUsage, refreshSubscription } = useUser()
+
+  // Check URL params on mount for payment redirect
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const tracker = params.get('tracker')
+    const cancelled = params.get('cancelled')
+
+    if (tracker) {
+      setPaymentTracker(tracker)
+      setPaymentState('processing')
+      setPage('payment-status')
+      // Try to refresh subscription from server
+      if (user) {
+        refreshSubscription()
+      }
+    } else if (cancelled) {
+      setPaymentState('cancelled')
+      setPage('payment-status')
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Parse prompt using AI orchestrator (Groq for text, Pollinations for images)
   const handlePromptSubmit = useCallback(async (prompt: string) => {
@@ -120,6 +145,15 @@ function AppContent() {
     }
   }, [])
 
+  const handleBackFromPayment = useCallback(() => {
+    setPage('home')
+    setAppState('hero')
+    setPaymentTracker(undefined)
+    setPaymentState('processing')
+    // Clean URL
+    window.history.replaceState({}, '', window.location.pathname)
+  }, [])
+
   useEffect(() => {
     if (appState !== 'parsing') return
     const interval = setInterval(() => {
@@ -145,7 +179,15 @@ function AppContent() {
       <div className="relative z-10">
         <Nav onNavigate={handleNavigate} showUsage={page === 'home' && appState === 'hero'} onUpgrade={() => handleNavigate('pricing')} />
 
-        {page === 'pricing' ? (
+        {page === 'payment-status' ? (
+          <PaymentStatus
+            tracker={paymentTracker}
+            state={paymentState}
+            userId={user?.id}
+            perf={perf}
+            onBackHome={handleBackFromPayment}
+          />
+        ) : page === 'pricing' ? (
           <PricingPage perf={perf} onNavigate={handleNavigate} />
         ) : (
           <main>
