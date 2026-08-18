@@ -4,17 +4,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: '#08080A',
-        surface: 'rgba(18, 18, 22, 0.45)',
-        text: '#F0EDE5',
-        muted: '#6B6862',
-        dim: '#3F3D3A',
-        accent: '#C26B4E',
+        bg: '#06090F',
+        surface: '#0C121E',
+        elevated: '#131B2A',
+        text: '#E8EEF7',
+        muted: '#6B7591',
+        dim: '#4A5366',
+        accent: '#3B82F6',
+        'accent-light': '#60A5FA',
+        silver: '#C0C8D4',
         border: 'rgba(255, 255, 255, 0.06)',
         destructive: '#E05050',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['Space Grotesk', 'Inter', 'sans-serif'],
       },
     },
   },

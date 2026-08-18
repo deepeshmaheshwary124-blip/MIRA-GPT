@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  base: '/MIRA-GPT/',
   server: {
     proxy: {
       '/api': {
@@ -10,5 +11,8 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
+  },
+  build: {
+    chunkSizeWarningLimit: 1200,
   },
 })

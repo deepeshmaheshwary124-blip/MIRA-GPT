@@ -1,220 +1,141 @@
-import { useRef, useMemo, useEffect } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import * as THREE from 'three'
-import type { PerfLevel } from '../hooks/usePerformance'
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { useMemo, useRef, Suspense } from 'react';
+import * as THREE from 'three';
 
-interface Scene3DProps {
-  sceneIntensity: number
-  perf: PerfLevel
-}
+function FloatingObject({ position, geometry, color, scale = 1, speed = 1 }: {
+  position: [number, number, number];
+  geometry: 'ico' | 'oct' | 'torus' | 'box';
+  color: string;
+  scale?: number;
+  speed?: number;
+}) {
+  const ref = useRef<THREE.Mesh>(null);
+  const floatOffset = useMemo(() => Math.random() * Math.PI * 2, []);
 
-// Adaptive settings based on performance level
-const SETTINGS: Record<PerfLevel, {
-  detail: number
-  fragments: number
-  particles: number
-  dpr: [number, number] | number
-  antialias: boolean
-  usePhysical: boolean
-}> = {
-  high: { detail: 3, fragments: 7, particles: 250, dpr: [1, 2], antialias: true, usePhysical: true },
-  medium: { detail: 2, fragments: 4, particles: 120, dpr: [1, 1.5], antialias: true, usePhysical: false },
-  low: { detail: 1, fragments: 2, particles: 50, dpr: 1, antialias: false, usePhysical: false },
-}
+  useFrame((state) => {
+    if (!ref.current) return;
+    const t = state.clock.elapsedTime * speed;
+    ref.current.rotation.x = t * 0.15;
+    ref.current.rotation.y = t * 0.2;
+    ref.current.position.y = position[1] + Math.sin(t + floatOffset) * 0.3;
+  });
 
-// ── Marble Sculpture ──────────────────────────────────────
-function MarbleSculpture({ intensity, perf }: { intensity: number; perf: PerfLevel }) {
-  const meshRef = useRef<THREE.Mesh>(null)
-  const settings = SETTINGS[perf]
-  const detail = settings.detail
-
-  const geometry = useMemo(() => {
-    const geo = new THREE.IcosahedronGeometry(2.2, detail)
-
-    // Apply organic displacement only on high-end (static, computed once)
-    if (perf === 'high') {
-      const pos = geo.attributes.position
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i)
-        const y = pos.getY(i)
-        const z = pos.getZ(i)
-        const len = Math.sqrt(x * x + y * y + z * z) || 1
-        const noise =
-          Math.sin(x * 2.5) * 0.08 +
-          Math.cos(y * 2.5) * 0.08 +
-          Math.sin(z * 2.5) * 0.08
-        pos.setXYZ(i, x + (x / len) * noise, y + (y / len) * noise, z + (z / len) * noise)
-      }
-      pos.needsUpdate = true
-      geo.computeVertexNormals()
+  const geo = useMemo(() => {
+    switch (geometry) {
+      case 'ico': return new THREE.IcosahedronGeometry(scale, 1);
+      case 'oct': return new THREE.OctahedronGeometry(scale, 0);
+      case 'torus': return new THREE.TorusGeometry(scale, scale * 0.3, 16, 32);
+      case 'box': return new THREE.BoxGeometry(scale, scale, scale);
     }
-
-    return geo
-  }, [detail, perf])
-
-  // Scale-based breathing (O(1) vs O(n) per-vertex) — massive perf win
-  useFrame(({ clock }) => {
-    if (!meshRef.current) return
-    const t = clock.getElapsedTime()
-    const breath = 1 + Math.sin(t * 0.6) * 0.015 + intensity * 0.008
-    meshRef.current.scale.setScalar(breath)
-    meshRef.current.rotation.y = t * 0.12
-    meshRef.current.rotation.x = Math.sin(t * 0.3) * 0.05
-    meshRef.current.position.y = Math.sin(t * 0.4) * 0.06
-  })
+  }, [geometry, scale]);
 
   return (
-    <mesh ref={meshRef} geometry={geometry} position={[1.5, 0, -1]}>
-      {settings.usePhysical ? (
-        <meshPhysicalMaterial
-          color="#1a1a20"
-          roughness={0.15}
-          metalness={0.05}
-          clearcoat={0.8}
-          clearcoatRoughness={0.2}
-          sheen={0.8}
-          sheenColor={new THREE.Color('#C26B4E')}
-          sheenRoughness={0.4}
-          envMapIntensity={0.6}
-        />
-      ) : (
-        <meshStandardMaterial
-          color="#1a1a20"
-          roughness={0.2}
-          metalness={0.05}
-        />
-      )}
+    <mesh ref={ref} position={position} geometry={geo}>
+      <meshStandardMaterial color={color} roughness={0.2} metalness={0.8} wireframe={false} />
     </mesh>
-  )
+  );
 }
 
-// ── Floating Fragments ────────────────────────────────────
-function FloatingFragment({ index, intensity }: { index: number; intensity: number }) {
-  const meshRef = useRef<THREE.Mesh>(null)
+function WireframeObject({ position, scale = 1, speed = 1 }: {
+  position: [number, number, number];
+  scale?: number;
+  speed?: number;
+}) {
+  const ref = useRef<THREE.Mesh>(null);
+  const floatOffset = useMemo(() => Math.random() * Math.PI * 2, []);
 
-  const { position, scale } = useMemo(() => {
-    const angle = (index / 7) * Math.PI * 2
-    const radius = 4 + (index % 3) * 1.5
-    const height = (index % 2 === 0 ? 1 : -1) * (1.5 + (index % 3))
-    return {
-      position: [Math.cos(angle) * radius, height, Math.sin(angle) * radius] as [number, number, number],
-      scale: 0.08 + (index % 4) * 0.04,
-    }
-  }, [index])
-
-  useFrame(({ clock }) => {
-    if (!meshRef.current) return
-    const t = clock.getElapsedTime()
-    const offset = index * 0.7
-    meshRef.current.rotation.x = t * 0.2 + offset
-    meshRef.current.rotation.y = t * 0.15 + offset
-    meshRef.current.position.y = position[1] + Math.sin(t * 0.5 + offset) * 0.3
-  })
+  useFrame((state) => {
+    if (!ref.current) return;
+    const t = state.clock.elapsedTime * speed;
+    ref.current.rotation.x = t * 0.1;
+    ref.current.rotation.z = t * 0.15;
+    ref.current.position.y = position[1] + Math.cos(t + floatOffset) * 0.2;
+  });
 
   return (
-    <mesh ref={meshRef} position={position} scale={scale * (1 + intensity * 0.1)}>
-      <octahedronGeometry args={[1, 0]} />
-      <meshStandardMaterial color="#2a2520" roughness={0.3} metalness={0.1} />
+    <mesh ref={ref} position={position}>
+      <icosahedronGeometry args={[scale, 1]} />
+      <meshBasicMaterial color={new THREE.Color('#3B82F6')} wireframe transparent opacity={0.15} />
     </mesh>
-  )
+  );
 }
 
-// ── Dust Particles ────────────────────────────────────────
-function DustParticles({ intensity, count }: { intensity: number; count: number }) {
-  const pointsRef = useRef<THREE.Points>(null)
+function Particles() {
+  const points = useRef<THREE.Points>(null);
+  const count = 150;
 
-  const geometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry()
-    const positions = new Float32Array(count * 3)
+  const positions = useMemo(() => {
+    const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      const r = 3 + Math.random() * 8
-      const theta = Math.random() * Math.PI * 2
-      const phi = Math.acos(2 * Math.random() - 1)
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta)
-      positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta)
-      positions[i * 3 + 2] = r * Math.cos(phi)
+      arr[i * 3] = (Math.random() - 0.5) * 30;
+      arr[i * 3 + 1] = (Math.random() - 0.5) * 20;
+      arr[i * 3 + 2] = (Math.random() - 0.5) * 15 - 5;
     }
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    return geo
-  }, [count])
+    return arr;
+  }, []);
 
-  const material = useMemo(
-    () =>
-      new THREE.PointsMaterial({
-        color: '#C26B4E',
-        size: 0.02,
-        transparent: true,
-        opacity: 0.35 + intensity * 0.05,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        sizeAttenuation: true,
-      }),
-    [intensity]
-  )
+  useFrame((state) => {
+    if (points.current) {
+      points.current.rotation.y = state.clock.elapsedTime * 0.03;
+    }
+  });
 
-  useFrame(({ clock }) => {
-    if (!pointsRef.current) return
-    pointsRef.current.rotation.y = clock.getElapsedTime() * 0.02
-    pointsRef.current.rotation.x = clock.getElapsedTime() * 0.01
-  })
-
-  return <points ref={pointsRef} geometry={geometry} material={material} />
-}
-
-// ── Lighting ──────────────────────────────────────────────
-function SceneLighting() {
   return (
-    <>
-      <ambientLight intensity={0.35} color="#2a2a30" />
-      <pointLight position={[5, 6, 5]} color="#FFE8D5" intensity={1.8} distance={30} decay={1.5} />
-      <pointLight position={[-6, 2, 4]} color="#C26B4E" intensity={1.2} distance={25} decay={1.5} />
-      <pointLight position={[0, -4, -8]} color="#5B7A9E" intensity={0.8} distance={30} decay={1.5} />
-    </>
-  )
+    <points ref={points}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" count={count} array={positions} itemSize={3} />
+      </bufferGeometry>
+      <pointsMaterial size={0.04} color="#60A5FA" transparent opacity={0.5} blending={THREE.AdditiveBlending} sizeAttenuation />
+    </points>
+  );
 }
 
-// ── Camera Parallax ───────────────────────────────────────
-function ParallaxCamera({ intensity }: { intensity: number }) {
-  const { camera, pointer } = useThree()
-
+function CameraParallax() {
+  const { camera, mouse } = useThree();
   useFrame(() => {
-    const targetX = pointer.x * 0.6
-    const targetY = pointer.y * 0.4
-    camera.position.x += (targetX - camera.position.x) * 0.04
-    camera.position.y += (targetY - camera.position.y) * 0.04
-    camera.lookAt(0.5, 0, 0)
-  })
-
-  useEffect(() => {
-    camera.position.z = 7 - intensity * 0.3
-  }, [camera, intensity])
-
-  return null
+    camera.position.x += (mouse.x * 1.5 - camera.position.x) * 0.03;
+    camera.position.y += (mouse.y * 1.0 - camera.position.y) * 0.03;
+    camera.lookAt(0, 0, 0);
+  });
+  return null;
 }
 
-// ── Main Component ────────────────────────────────────────
-export default function Scene3D({ sceneIntensity, perf }: Scene3DProps) {
-  const settings = SETTINGS[perf]
-
+export default function Scene3D() {
   return (
-    <Canvas
-      camera={{ position: [0, 0, 7], fov: 45 }}
-      gl={{
-        antialias: settings.antialias,
-        alpha: true,
-        powerPreference: perf === 'high' ? 'high-performance' : 'default',
-      }}
-      dpr={settings.dpr}
-      frameloop={perf === 'low' ? 'demand' : 'always'}
-    >
-      <fog attach="fog" args={['#08080A', 5, 18]} />
-      <ParallaxCamera intensity={sceneIntensity} />
-      <SceneLighting />
-      <MarbleSculpture intensity={sceneIntensity} perf={perf} />
-      {Array.from({ length: settings.fragments }).map((_, i) => (
-        <FloatingFragment key={i} index={i} intensity={sceneIntensity} />
-      ))}
-      <DustParticles intensity={sceneIntensity} count={settings.particles} />
-    </Canvas>
-  )
+    <div className="fixed inset-0 z-0" style={{ background: 'var(--gradient-hero)' }}>
+      <Canvas
+        camera={{ position: [0, 0, 8], fov: 45 }}
+        dpr={[1, 2]}
+        gl={{ antialias: true, alpha: true }}
+        style={{ background: 'transparent' }}
+      >
+        <Suspense fallback={null}>
+          <ambientLight intensity={0.15} color="#3B82F6" />
+          <pointLight position={[5, 5, 5]} intensity={1.2} color="#60A5FA" distance={30} />
+          <pointLight position={[-5, -2, 3]} intensity={0.6} color="#C0C8D4" distance={20} />
+          <pointLight position={[0, 0, -5]} intensity={0.4} color="#3B82F6" distance={15} />
+
+          <fog attach="fog" args={['#06090F', 8, 25]} />
+
+          {/* Central silver form */}
+          <FloatingObject position={[0, 0, -2]} geometry="ico" color="#C0C8D4" scale={1.5} speed={0.3} />
+
+          {/* Blue wireframe */}
+          <WireframeObject position={[3, 1, -3]} scale={0.8} speed={0.4} />
+          <WireframeObject position={[-3, -1, -2]} scale={1.0} speed={0.25} />
+
+          {/* Floating silver/blue fragments */}
+          <FloatingObject position={[4, 2, -4]} geometry="oct" color="#8E96A8" scale={0.3} speed={0.5} />
+          <FloatingObject position={[-4, -2, -3]} geometry="oct" color="#3B82F6" scale={0.25} speed={0.6} />
+          <FloatingObject position={[2, -3, -5]} geometry="torus" color="#C0C8D4" scale={0.35} speed={0.4} />
+          <FloatingObject position={[-3, 2.5, -4]} geometry="box" color="#60A5FA" scale={0.2} speed={0.7} />
+          <FloatingObject position={[5, -1, -6]} geometry="oct" color="#3B82F6" scale={0.3} speed={0.35} />
+          <FloatingObject position={[-5, 1, -5]} geometry="torus" color="#8E96A8" scale={0.25} speed={0.5} />
+
+          <Particles />
+          <CameraParallax />
+        </Suspense>
+      </Canvas>
+    </div>
+  );
 }
