@@ -1,13 +1,10 @@
 // Replicate API client for real AI video generation
-// Uses Kling v1.6 for photorealistic text-to-video generation
+// Calls Base44 backend function as a proxy — API key stays server-side
 
-const REPLICATE_API = 'https://api.replicate.com/v1'
-const KLING_MODEL = 'kwaivgi/kling-v1.6-standard'
-const KLING_VERSION = 'e6f571e8d6990da3c96abf8d3082894024d652822f0ca3cd244acece84a1cc3e'
+const FUNCTION_URL = 'https://solene-6c37f7ba.base44.app/functions/generateVideo'
 
-const API_KEY = import.meta.env.VITE_VID_API_KEY || ''
-
-export const isVideoConfigured = API_KEY.length > 5
+// Always available since the key is on the server
+export const isVideoConfigured = true
 
 export interface VideoPredictionResult {
   predictionId: string
@@ -17,84 +14,70 @@ export interface VideoPredictionResult {
 }
 
 /**
- * Creates a video generation prediction on Replicate (Kling AI)
- * Returns the prediction ID for polling
+ * Creates a video generation prediction via the secure backend proxy
  */
 export async function createVideoPrediction(params: {
   prompt: string
   aspectRatio?: string
   duration?: number
-  negativePrompt?: string
-  startImage?: string
 }): Promise<{ predictionId: string; status: string }> {
-  const response = await fetch(`${REPLICATE_API}/models/${KLING_MODEL}/versions/${KLING_VERSION}/predictions`, {
+  const response = await fetch(FUNCTION_URL, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${API_KEY}`,
-      'Content-Type': 'application/json',
-      'Prefer': 'wait=0',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      input: {
-        prompt: params.prompt,
-        aspect_ratio: params.aspectRatio || '16:9',
-        duration: params.duration || 5,
-        negative_prompt: params.negativePrompt || 'blurry, low quality, distorted, watermark, text overlay',
-        cfg_scale: 0.5,
-        ...(params.startImage ? { start_image: params.startImage } : {}),
-      },
+      action: 'create',
+      prompt: params.prompt,
+      aspectRatio: params.aspectRatio || '16:9',
+      duration: params.duration || 5,
     }),
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }))
-    throw new Error(error.detail || error.error || `Replicate API error: ${response.status}`)
+    const error = await response.json().catch(() => ({ error: 'Unknown error' }))
+    throw new Error(error.error || `Server error: ${response.status}`)
   }
 
   const data = await response.json()
+  if (data.error) throw new Error(data.error)
+
   return {
-    predictionId: data.id,
+    predictionId: data.predictionId,
     status: data.status,
   }
 }
 
 /**
- * Polls a Replicate prediction until it completes or fails
- * Returns the video URL when successful
+ * Polls the backend proxy for prediction status
  */
-export async function pollVideoPrediction(predictionId: string, maxAttempts = 120): Promise<VideoPredictionResult> {
-  for (let i = 0; i < maxAttempts; i++) {
-    const response = await fetch(`${REPLICATE_API}/predictions/${predictionId}`, {
-      headers: {
-        'Authorization': `Bearer ${API_KEY}`,
-      },
-    })
+export async function pollPrediction(predictionId: string): Promise<VideoPredictionResult> {
+  const response = await fetch(FUNCTION_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'poll',
+      predictionId,
+    }),
+  })
 
-    if (!response.ok) {
-      return { predictionId, status: 'failed', error: `API error: ${response.status}` }
-    }
-
-    const data = await response.json()
-
-    if (data.status === 'succeeded') {
-      const output = Array.isArray(data.output) ? data.output[0] : data.output
-      return { predictionId, status: 'succeeded', videoUrl: output }
-    }
-
-    if (data.status === 'failed' || data.status === 'canceled') {
-      return { predictionId, status: data.status, error: data.error || 'Generation failed' }
-    }
-
-    // Wait 3 seconds before next poll
-    await new Promise(resolve => setTimeout(resolve, 3000))
+  if (!response.ok) {
+    return { predictionId, status: 'failed', error: `Server error: ${response.status}` }
   }
 
-  return { predictionId, status: 'failed', error: 'Timeout — video generation took too long' }
+  const data = await response.json()
+  if (data.error && data.status !== 'succeeded') {
+    return { predictionId, status: data.status || 'failed', error: data.error }
+  }
+
+  return {
+    predictionId,
+    status: data.status,
+    videoUrl: data.videoUrl,
+  }
 }
 
 /**
- * Full video generation flow: create prediction → poll → return video URL
- * Typically takes 30-90 seconds
+ * Full video generation flow: create prediction → poll until done
+ * Calls the secure backend proxy — no API key in client code
  */
 export async function generateVideo(params: {
   prompt: string
@@ -102,32 +85,25 @@ export async function generateVideo(params: {
   duration?: number
   onProgress?: (status: string, attempt: number) => void
 }): Promise<VideoPredictionResult> {
+  // Step 1: Create prediction
   const { predictionId } = await createVideoPrediction(params)
 
-  // Poll with progress callback
+  // Step 2: Poll for result (every 3 seconds, up to 120 attempts = 6 minutes)
   for (let i = 0; i < 120; i++) {
-    const response = await fetch(`${REPLICATE_API}/predictions/${predictionId}`, {
-      headers: { 'Authorization': `Bearer ${API_KEY}` },
-    })
+    const result = await pollPrediction(predictionId)
+    params.onProgress?.(result.status, i)
 
-    if (!response.ok) {
-      return { predictionId, status: 'failed', error: `API error: ${response.status}` }
+    if (result.status === 'succeeded' && result.videoUrl) {
+      return result
     }
 
-    const data = await response.json()
-    params.onProgress?.(data.status, i)
-
-    if (data.status === 'succeeded') {
-      const output = Array.isArray(data.output) ? data.output[0] : data.output
-      return { predictionId, status: 'succeeded', videoUrl: output }
+    if (result.status === 'failed' || result.status === 'canceled') {
+      return result
     }
 
-    if (data.status === 'failed' || data.status === 'canceled') {
-      return { predictionId, status: data.status, error: data.error || 'Generation failed' }
-    }
-
+    // Wait 3 seconds before next poll
     await new Promise(resolve => setTimeout(resolve, 3000))
   }
 
-  return { predictionId, status: 'failed', error: 'Timeout' }
+  return { predictionId, status: 'failed', error: 'Timeout — video generation took too long' }
 }
