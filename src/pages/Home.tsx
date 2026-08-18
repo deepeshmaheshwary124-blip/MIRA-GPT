@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import BlurryReveal, { BlurryStagger, BlurryItem } from '../components/BlurryReveal';
 import { createCreativeBrief, type OrchestratorResult } from '../lib/ai/orchestrator';
+import VideoAd from '../components/VideoAd';
 
 type State = 'idle' | 'brief' | 'generating' | 'result';
 
@@ -447,36 +448,100 @@ function GeneratingView({ messages, index }: { messages: string[]; index: number
 
 // ===== RESULT VIEW =====
 function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: () => void }) {
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const [view, setView] = useState<'video' | 'image'>('video');
 
   return (
     <div>
       <motion.div initial={{ opacity: 0, y: 20, filter: 'blur(15px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.6 }}>
         <div className="text-center mb-6">
           <span className="text-xs uppercase tracking-wider font-semibold" style={{ color: 'var(--accent-light)' }}>Your ad is ready</span>
+          <h3 className="mt-2 font-display text-2xl font-bold" style={{ color: 'var(--text)' }}>
+            {result.brief.product}
+          </h3>
         </div>
 
-        {/* Image */}
-        <div className="relative rounded-2xl overflow-hidden glass-bright border-glow" style={{ aspectRatio: '9/16', maxHeight: '70vh' }}>
-          {!imgLoaded && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }} className="w-8 h-8 border-2 rounded-full" style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }} />
+        {/* Toggle: Video Ad / Static Image */}
+        <div className="flex gap-2 mb-4 justify-center">
+          <button
+            onClick={() => setView('video')}
+            className="px-4 py-2 rounded-lg text-sm font-medium transition-all"
+            style={view === 'video' ?
+              { background: 'var(--gradient-accent)', color: '#fff' }
+              : { background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border)' }
+            }
+          >
+            ▶ Video Ad
+          </button>
+          <button
+            onClick={() => setView('image')}
+            className="px-4 py-2 rounded-lg text-sm font-medium transition-all"
+            style={view === 'image' ?
+              { background: 'var(--gradient-accent)', color: '#fff' }
+              : { background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border)' }
+            }
+          >
+            📸 Static Image
+          </button>
+        </div>
+
+        {/* Video Ad Player */}
+        {view === 'video' && result.videoKeyframes.length > 0 && (
+          <VideoAd keyframes={result.videoKeyframes} brief={result.brief} />
+        )}
+
+        {/* Static Image View */}
+        {view === 'image' && (
+          <div className="relative rounded-2xl overflow-hidden glass-bright border-glow mx-auto" style={{ aspectRatio: '9/16', maxHeight: '70vh', maxWidth: '400px' }}>
+            <img
+              src={result.imageUrl}
+              className="w-full h-full object-cover"
+              alt="Generated ad"
+              onError={(e) => { (e.target as HTMLImageElement).style.opacity = '0.5'; }}
+            />
+            <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/80 to-transparent">
+              <div className="text-sm font-semibold text-white mb-1">{result.brief.hook}</div>
+              <div className="text-xs text-white/60">{result.brief.product} · {result.brief.platform} · {result.brief.format}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Brief details */}
+        <div className="mt-6 glass-bright rounded-2xl p-6 space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-dim)' }}>Hook</div>
+              <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>{result.brief.hook}</div>
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-dim)' }}>CTA</div>
+              <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>{result.brief.cta}</div>
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-dim)' }}>Format</div>
+              <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>{result.brief.format} · {result.brief.duration}</div>
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-dim)' }}>Platform</div>
+              <div className="text-sm font-medium" style={{ color: 'var(--text)' }}>{result.brief.platform}</div>
+            </div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wider mb-1" style={{ color: 'var(--text-dim)' }}>Visual Direction</div>
+            <div className="text-sm" style={{ color: 'var(--text-muted)' }}>{result.brief.visualDirection}</div>
+          </div>
+          {result.brief.scriptOutline.length > 0 && (
+            <div>
+              <div className="text-xs uppercase tracking-wider mb-2" style={{ color: 'var(--text-dim)' }}>Storyboard</div>
+              <div className="space-y-1">
+                {result.brief.scriptOutline.map((scene, i) => (
+                  <div key={i} className="flex items-center gap-3 text-sm" style={{ color: 'var(--text-muted)' }}>
+                    <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0" style={{ background: 'var(--accent)', color: '#fff' }}>{i + 1}</span>
+                    {scene}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
-          <motion.img
-            src={result.imageUrl}
-            onLoad={() => setImgLoaded(true)}
-            initial={{ opacity: 0, scale: 1.1 }}
-            animate={{ opacity: imgLoaded ? 1 : 0, scale: imgLoaded ? 1 : 1.1 }}
-            transition={{ duration: 0.8 }}
-            className="w-full h-full object-cover"
-            alt="Generated ad"
-          />
-          {/* Overlay info */}
-          <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/80 to-transparent">
-            <div className="text-sm font-semibold text-white mb-1">{result.brief.hook}</div>
-            <div className="text-xs text-white/60">{result.brief.product} · {result.brief.platform} · {result.brief.format}</div>
-          </div>
         </div>
 
         {/* Actions */}
@@ -485,11 +550,11 @@ function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: 
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
             href={result.imageUrl}
-            download
+            download="ai-studio-ad.jpg"
             className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white"
             style={{ background: 'var(--gradient-accent)' }}
           >
-            Download
+            Download Image
           </motion.a>
           <motion.button
             whileHover={{ scale: 1.03 }}
@@ -498,7 +563,7 @@ function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: 
             className="px-5 py-2.5 rounded-xl text-sm font-semibold glass"
             style={{ color: 'var(--text)' }}
           >
-            Share
+            Share Link
           </motion.button>
           <motion.button
             whileHover={{ scale: 1.03 }}
@@ -507,13 +572,13 @@ function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: 
             className="px-5 py-2.5 rounded-xl text-sm font-semibold glass"
             style={{ color: 'var(--text)' }}
           >
-            New Ad
+            Create New Ad
           </motion.button>
         </div>
 
         {result.usedAI && (
           <p className="mt-4 text-center text-xs" style={{ color: 'var(--text-dim)' }}>
-            ✦ Generated with AI · {result.brief.format} format
+            ✦ Generated with FLUX AI · {result.brief.format} format · {result.brief.duration}
           </p>
         )}
       </motion.div>

@@ -1,6 +1,6 @@
 import type { CreativeBrief } from './types'
 import { isConfigured as groqConfigured, generateBrief as groqGenerate } from './groq'
-import { generateAdImage } from './pollinations'
+import { generateAdImage, generateVideoAd } from './pollinations'
 
 export { groqConfigured }
 
@@ -68,13 +68,14 @@ function fallbackParse(prompt: string): CreativeBrief {
 export interface OrchestratorResult {
   brief: CreativeBrief
   imageUrl: string
+  videoKeyframes: string[]
   usedAI: boolean
   error?: string
 }
 
 /**
- * Creative Director — takes a user prompt and produces a creative brief + image.
- * Uses Groq for text generation, Pollinations.ai for image generation.
+ * Creative Director — takes a user prompt and produces a creative brief + image + video keyframes.
+ * Uses Groq for text generation, Pollinations.ai FLUX model for image generation.
  * Falls back to keyword matching if Groq is unavailable.
  */
 export async function createCreativeBrief(prompt: string): Promise<OrchestratorResult> {
@@ -95,8 +96,17 @@ export async function createCreativeBrief(prompt: string): Promise<OrchestratorR
     brief = fallbackParse(prompt)
   }
 
-  // Generate image URL from the brief using Pollinations.ai (always available)
+  // Generate high-quality image using FLUX model
   const imageUrl = generateAdImage(brief)
 
-  return { brief, imageUrl, usedAI, error }
+  // Generate video keyframes (3 scenes for the animated video ad)
+  const video = generateVideoAd(brief)
+
+  return {
+    brief,
+    imageUrl,
+    videoKeyframes: video.keyframes,
+    usedAI,
+    error,
+  }
 }
