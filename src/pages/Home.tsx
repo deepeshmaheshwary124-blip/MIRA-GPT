@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import BlurryReveal, { BlurryStagger, BlurryItem } from '../components/BlurryReveal';
 import { createCreativeBrief, type OrchestratorResult } from '../lib/ai/orchestrator';
 import VideoAd from '../components/VideoAd';
+import { generateVideo, isVideoConfigured } from '../lib/ai/replicate';
 
 type State = 'idle' | 'brief' | 'generating' | 'result';
 
@@ -449,6 +450,45 @@ function GeneratingView({ messages, index }: { messages: string[]; index: number
 // ===== RESULT VIEW =====
 function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: () => void }) {
   const [view, setView] = useState<'video' | 'image'>('video');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoStatus, setVideoStatus] = useState<'idle' | 'generating' | 'ready' | 'error'>('idle');
+  const [videoError, setVideoError] = useState('');
+  const [videoProgress, setVideoProgress] = useState('');
+
+  const handleGenerateVideo = async () => {
+    if (!isVideoConfigured) {
+      setVideoError('Video API key not configured');
+      return;
+    }
+    setVideoStatus('generating');
+    setVideoError('');
+    setVideoProgress('Starting...');
+    
+    try {
+      const isPortrait = result.brief.format === 'UGC' || result.brief.format === 'Reel' || result.brief.format === 'Story';
+      const videoPrompt = `Professional advertising video for ${result.brief.product}. ${result.brief.visualDirection}. ${result.brief.tone} mood. Cinematic, high quality, professional production. ${result.brief.scriptOutline.join('. ')}.`;
+      
+      const res = await generateVideo({
+        prompt: videoPrompt,
+        aspectRatio: isPortrait ? '9:16' : '16:9',
+        duration: 5,
+        onProgress: (status, attempt) => {
+          setVideoProgress(`${status}... (${attempt * 3}s)`);
+        },
+      });
+      
+      if (res.status === 'succeeded' && res.videoUrl) {
+        setVideoUrl(res.videoUrl);
+        setVideoStatus('ready');
+      } else {
+        setVideoStatus('error');
+        setVideoError(res.error || 'Video generation failed');
+      }
+    } catch (err) {
+      setVideoStatus('error');
+      setVideoError(err instanceof Error ? err.message : 'Unknown error');
+    }
+  };
 
   return (
     <div>
@@ -486,7 +526,74 @@ function ResultView({ result, onReset }: { result: OrchestratorResult; onReset: 
 
         {/* Video Ad Player */}
         {view === 'video' && result.videoKeyframes.length > 0 && (
-          <VideoAd keyframes={result.videoKeyframes} brief={result.brief} />
+          <>
+            <VideoAd 
+              keyframes={result.videoKeyframes} 
+              brief={result.brief}
+              videoUrl={videoUrl}
+              videoStatus={videoStatus}
+            />
+            {videoStatus === 'idle' && isVideoConfigured && (
+              <div className="mt-4 text-center">
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={handleGenerateVideo}
+                  className="px-6 py-3 rounded-xl text-sm font-semibold text-white inline-flex items-center gap-2"
+                  style={{ background: 'var(--gradient-accent)' }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M23 7l-7 5 7 5V7z M1 5h15v14H1z" />
+                  </svg>
+                  Generate Real AI Video
+                </motion.button>
+                <p className="mt-2 text-xs" style={{ color: 'var(--text-dim)' }}>
+                  Kling v1.6 · 720p · 30fps · ~60 seconds
+                </p>
+              </div>
+            )}
+            {videoStatus === 'generating' && (
+              <div className="mt-4 text-center">
+                <div className="text-sm font-medium" style={{ color: 'var(--accent-light)' }}>
+                  {videoProgress || 'Generating...'}
+                </div>
+                <p className="mt-1 text-xs" style={{ color: 'var(--text-dim)' }}>
+                  Don't close this page — AI video generation in progress
+                </p>
+              </div>
+            )}
+            {videoStatus === 'error' && (
+              <div className="mt-4 text-center">
+                <div className="text-sm text-red-400">{videoError}</div>
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={handleGenerateVideo}
+                  className="mt-2 px-4 py-2 rounded-lg text-sm font-medium glass"
+                  style={{ color: 'var(--text)' }}
+                >
+                  Try Again
+                </motion.button>
+              </div>
+            )}
+            {videoStatus === 'ready' && videoUrl && (
+              <div className="mt-4 text-center">
+                <motion.a
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  href={videoUrl}
+                  download="ai-studio-video.mp4"
+                  className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white inline-flex items-center gap-2"
+                  style={{ background: 'var(--gradient-accent)' }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                  </svg>
+                  Download Video
+                </motion.a>
+              </div>
+            )}
+          </>
         )}
 
         {/* Static Image View */}

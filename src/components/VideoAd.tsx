@@ -5,6 +5,8 @@ import type { CreativeBrief } from '../lib/ai/types'
 interface VideoAdProps {
   keyframes: string[]
   brief: CreativeBrief
+  videoUrl?: string  // Real AI-generated video URL (from Replicate/Kling)
+  videoStatus?: 'idle' | 'generating' | 'ready' | 'error'
   onComplete?: () => void
 }
 
@@ -22,19 +24,28 @@ const PHASES: AdPhase[] = ['intro', 'scene1', 'scene2', 'scene3', 'cta']
 
 /**
  * VideoAd — renders an animated "video ad" from AI-generated keyframes.
+ * If a real AI video URL is provided, plays that instead.
  * Uses Ken Burns effect (slow zoom + pan), crossfades, and text overlays
  * to create a cinematic ad that looks professionally filmed.
  */
-export default function VideoAd({ keyframes, brief, onComplete }: VideoAdProps) {
+export default function VideoAd({ keyframes, brief, videoUrl, videoStatus, onComplete }: VideoAdProps) {
   const [phaseIdx, setPhaseIdx] = useState(0)
   const [isPlaying, setIsPlaying] = useState(true)
   const [progress, setProgress] = useState(0)
   const [loadedFrames, setLoadedFrames] = useState<Set<number>>(new Set())
+  const [showRealVideo, setShowRealVideo] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const progressRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   const phase = PHASES[phaseIdx]
   const totalDuration = PHASE_DURATION.intro + PHASE_DURATION.scene1 + PHASE_DURATION.scene2 + PHASE_DURATION.scene3 + PHASE_DURATION.cta
+
+  // Auto-switch to real video when it's ready
+  useEffect(() => {
+    if (videoUrl && videoStatus === 'ready') {
+      setShowRealVideo(true)
+    }
+  }, [videoUrl, videoStatus])
 
   // Preload keyframes
   useEffect(() => {
@@ -45,9 +56,9 @@ export default function VideoAd({ keyframes, brief, onComplete }: VideoAdProps) 
     })
   }, [keyframes])
 
-  // Phase progression
+  // Phase progression (only for keyframe animation mode)
   useEffect(() => {
-    if (!isPlaying) return
+    if (!isPlaying || showRealVideo) return
     if (phaseIdx >= PHASES.length) {
       onComplete?.()
       return
@@ -59,29 +70,30 @@ export default function VideoAd({ keyframes, brief, onComplete }: VideoAdProps) 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)
     }
-  }, [phaseIdx, isPlaying, onComplete])
+  }, [phaseIdx, isPlaying, showRealVideo, onComplete])
 
-  // Progress bar
+  // Progress bar for keyframe mode
   useEffect(() => {
-    if (!isPlaying) return
+    if (!isPlaying || showRealVideo) return
     const elapsed = PHASES.slice(0, phaseIdx).reduce((sum, p) => sum + PHASE_DURATION[p], 0)
     const phaseElapsed = elapsed
-    progressRef.current = setInterval(() => {
-      const now = Date.now()
-      const startTime = now - (Date.now() - phaseElapsed)
-      const pct = Math.min(100, ((now - startTime) / totalDuration) * 100)
+    const interval = setInterval(() => {
+      const pct = Math.min(100, ((Date.now() - Date.now() + phaseElapsed) / totalDuration) * 100)
       setProgress(pct)
     }, 50)
-    return () => {
-      if (progressRef.current) clearInterval(progressRef.current)
-    }
-  }, [phaseIdx, isPlaying, totalDuration])
+    return () => clearInterval(interval)
+  }, [phaseIdx, isPlaying, showRealVideo, totalDuration])
 
   const restart = useCallback(() => {
+    if (showRealVideo && videoRef.current) {
+      videoRef.current.currentTime = 0
+      videoRef.current.play()
+      return
+    }
     setPhaseIdx(0)
     setProgress(0)
     setIsPlaying(true)
-  }, [])
+  }, [showRealVideo])
 
   // Ken Burns variants for each scene
   const kenBurnsVariants = [
@@ -94,6 +106,68 @@ export default function VideoAd({ keyframes, brief, onComplete }: VideoAdProps) 
   const currentKeyframe = phaseIdx > 0 && phaseIdx <= 3 ? keyframes[phaseIdx - 1] : keyframes[0]
   const isPortrait = brief.format === 'UGC' || brief.format === 'Reel' || brief.format === 'Story'
 
+  // ===== REAL AI VIDEO MODE =====
+  if (showRealVideo && videoUrl) {
+    return (
+      <div
+        className="relative w-full overflow-hidden rounded-2xl border"
+        style={{
+          aspectRatio: isPortrait ? '9/16' : '16/9',
+          maxHeight: isPortrait ? '600px' : '420px',
+          background: '#000',
+          borderColor: 'rgba(59,130,246,0.2)',
+        }}
+      >
+        <video
+          ref={videoRef}
+          src={videoUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          controls
+          className="w-full h-full object-cover"
+          onError={(e) => console.error('Video playback error', e)}
+        />
+        <div className="absolute top-4 left-4 px-2 py-1 rounded-md text-[10px] font-medium uppercase tracking-wider backdrop-blur-md border border-white/10 z-10" style={{ background: 'rgba(0,0,0,0.4)', color: 'rgba(255,255,255,0.7)' }}>
+          ✦ AI Video · Kling v1.6
+        </div>
+      </div>
+    )
+  }
+
+  // ===== GENERATING STATE =====
+  if (videoStatus === 'generating' && !showRealVideo) {
+    return (
+      <div
+        className="relative w-full overflow-hidden rounded-2xl border flex flex-col items-center justify-center"
+        style={{
+          aspectRatio: isPortrait ? '9/16' : '16/9',
+          maxHeight: isPortrait ? '600px' : '420px',
+          background: 'linear-gradient(135deg, #000428 0%, #004e92 50%, #000428 100%)',
+          borderColor: 'rgba(59,130,246,0.2)',
+        }}
+      >
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
+          className="w-12 h-12 border-3 rounded-full mb-4"
+          style={{ borderColor: 'rgba(59,130,246,0.2)', borderTopColor: '#3b82f6', borderWidth: '3px' }}
+        />
+        <div className="text-white text-sm font-medium mb-1">Generating AI video...</div>
+        <div className="text-white/50 text-xs">Kling v1.6 · 720p · 30fps</div>
+        <motion.div
+          animate={{ opacity: [0.3, 1, 0.3] }}
+          transition={{ duration: 2, repeat: Infinity }}
+          className="text-white/30 text-xs mt-2"
+        >
+          Usually takes 30-90 seconds
+        </motion.div>
+      </div>
+    )
+  }
+
+  // ===== KEYFRAME ANIMATION MODE =====
   return (
     <div
       className="relative w-full overflow-hidden rounded-2xl border"
